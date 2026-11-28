@@ -1,0 +1,12 @@
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{1.5cm}p{2.5cm}p{1.6cm}p{1.9cm}p{1.6cm}p{1.6cm}}
+\toprule
+ & & \multicolumn{2}{c}{Volume} & \multicolumn{2}{c}{Value} \\
+Model & Grid searched & raw & log & raw & log \\
+\midrule
+Linear & none & -- & -- & -- & -- \\
+Polynomial & degree $\in\{2,3\}$; 4 input sets (see text) & deg 2, lag\_1+\allowbreak{}lag\_12 & deg 2, lag\_1+\allowbreak{}lag\_12+\allowbreak{}banks & deg 2, lag\_1+\allowbreak{}lag\_12 & deg 2, lag\_1+\allowbreak{}lag\_12 \\
+Ridge & $\alpha$: 25 values, $10^{-3}$--$10^{3}$ & 5.62 & 10 & 5.62 & 17.8 \\
+Lasso & $\alpha$: 25 values, $10^{-4}$--$1$ & 0.0316 & 0.00681 & 0.0464 & 0.0316 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,247 @@
+% Revised article, Springer LNCS layout (class llncs.cls v2.24, included in this folder).
+% Every number below comes from generated/numbers.tex and generated/tab_*.tex, which are written by
+% build_paper.py from results/results.json (itself written by run_experiments.py).
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{xurl}
+\providecommand{\doi}[1]{\href{https://doi.org/#1}{doi:#1}}
+\input{generated/numbers.tex}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{Forecasting Monthly UPI Transaction Volume and Value with Linear, Polynomial, Ridge and Lasso Regression: Raw versus Log Targets and the Limits of Extrapolating Growth}
+\titlerunning{Forecasting monthly UPI volume and value}
+\author{Eram Alameen}
+\authorrunning{E. Alameen}
+\institute{Department of Computer Science, Ramanujan College, University of Delhi, New Delhi, India}
+
+\maketitle
+
+\begin{abstract}
+The Unified Payments Interface (UPI) grew from \VolFirst{} million transactions in January 2018 to \VolLastBn{} billion in October 2026, so capacity planning needs short-term forecasts that stay reliable as growth slows. We forecast monthly UPI volume and value from \NUsable{} months of NPCI data with Linear, Polynomial, Ridge and Lasso regression on lagged values, rolling means, calendar features and the number of live banks, using raw and log targets. Every choice was made by forward-chaining cross-validation on training months only. Models were scored on \NWindows{} rolling 12-month test windows (the last ending October 2026) against persistence and drift baselines, with 90\% residual-bootstrap prediction intervals. A time-only polynomial over-fits: training error falls with degree while log-target test error reaches \OvLogTestEight\% at degree 8. With lag features, raw-target Ridge and Lasso gave a mean 12-month recursive MAPE for volume of \RVolRidgeRawMean\% and \RVolLassoRawMean\%, against \RVolDriftMean\% for drift and \RVolPersistenceMean\% for persistence; log targets were worse for Linear, Ridge and Lasso. Cross-validation chose Lasso, which was best on average for volume but not in the final window, and unreliable for value. Intervals were conservative (mean width \WidthRidgeVol\% of the level for Ridge), and errors were largest in February and festival months. The results rest on a short series and should be read as indicative.
+\keywords{UPI \and digital payments \and time-series forecasting \and ridge regression \and lasso \and log transformation \and over-fitting \and SDG~9}
+\end{abstract}
+
+\section{Introduction}
+The Unified Payments Interface (UPI), run by the National Payments Corporation of India (NPCI), is India's main real-time retail payment system. The NPCI statistics used here start in April 2016 with 21 live banks. By October 2026 UPI handled \VolLastBn{} billion transactions worth Rs~\ValLastLakh{} lakh crore in one month, with \BankLast{} banks live \cite{npci}. Forecasting these two series supports capacity planning for payment infrastructure and the monitoring of digital-payment adoption, which relates to SDG~9 (target 9.1, reliable infrastructure) and SDG~8 (target 8.10, access to financial services).
+
+Volume rose by a factor of \VolFactor{} between January 2018 and October 2026, so an exponential model is the obvious first guess and taking logarithms is the usual way to handle it. But a curve that was exponential in the launch years need not stay exponential. This note asks four questions on this one series: (i) does a polynomial trend in time over-fit, and how badly does it extrapolate; (ii) does modelling the log of the target beat the raw target; (iii) do the regularised models, Ridge \cite{hoerl} and Lasso \cite{tibshirani}, beat plain linear regression; and (iv) does any model beat two naive baselines, which Hyndman and Athanasopoulos \cite{fpp3} recommend as a minimum standard?
+
+Our contributions are: (1) a demonstration that time-only polynomials over-fit exponential-looking growth; (2) a validation protocol in which \emph{every} choice, including the polynomial inputs and the target space used for forecasts, is made by forward-chaining cross-validation on training months only, reported as mean and standard deviation over folds; (3) evaluation on \NWindows{} rolling test windows instead of one, which shows which conclusions are stable; (4) 90\% residual-bootstrap prediction intervals for the 12-month recursive forecast; (5) an analysis of errors by calendar month; and (6) forecasts for November 2026 to October 2027 presented as scenarios, not predictions. Section~2 reviews related work, Sections~3--5 describe data, methods and set-up, Section~6 gives results, and Sections~7--8 discuss limitations and conclude.
+
+\section{Related Work}
+\emph{UPI and digital-payment forecasting.} Studies of UPI itself mostly fit one model to the NPCI series and project forward. Pachava et al.\ \cite{pachava} fit Box--Jenkins ARIMA models to monthly UPI volume and value from August 2018 to June 2022 and project that volume roughly doubles to about 11.4 billion by June 2024; models are chosen by AIC and residual tests. Singh et al.\ \cite{singh} fit S-shaped growth curves (Logistic, Gompertz, Harvey) to UPI data, find the Harvey curve fits best, and project 643.8 billion transactions in 2030--31. Gopika et al.\ \cite{gopika} use an autoregressive distributed-lag error-correction model on monthly UPI volume from July 2016 to May 2022 to explain growth by internet penetration, app usage and a COVID-19 break; this is explanatory rather than predictive. Outside India, Liang and Li \cite{liang} forecast the number of WeChat Pay and Alipay users (96 monthly points, 2016--2023) with a hybrid ARIMA--LSTM--Transformer, and Yeh et al.\ \cite{yeh} predict multi-horizon transaction metrics in a payment-processing network, stressing concept drift. Galbraith and Tkacz \cite{galbraith} show that payment-system data carry timely information on economic activity. None of these studies, as far as we could find, scores models against persistence and drift baselines on several held-out windows with all tuning confined to the training period, and the long-horizon projections for UPI \cite{pachava,singh} are not checked against later data.
+
+\emph{Growth extrapolation and transformations.} Diffusion curves are the classic tool for adoption data \cite{meade}, and damped trends were introduced because constant growth extrapolates badly \cite{gardner}. A log transformation stabilises growth that is multiplicative, but whether it helps forecasting depends on the series \cite{proietti}. Our series fits this pattern: monthly growth slowed from a median of \MomEarly\% in 2018--21 to \MomLate\% in 2022--26.
+
+\emph{Simple versus complex models and evaluation.} Large forecasting competitions found that simple methods are hard to beat and that machine-learning methods need careful validation \cite{makridakis2018,m4}, and linear models can match deep models on long-horizon tasks \cite{zeng}. Penalised regressions such as Lasso do well when many correlated predictors are available \cite{medeiros}, which is our case with lags and rolling means. Reviews of forecasting practice \cite{petropoulos} and of evaluation pitfalls \cite{hewamalage} stress baselines, repeated time-ordered test windows and uncertainty. Forward-chaining validation is appropriate for dependent data \cite{bergmeir2012,bergmeir2018,cerqueira}, error measures should be scale-free but are not all equivalent \cite{hyndman2006}, and recursive multi-step forecasts accumulate error \cite{bentaieb}.
+
+\emph{Gap.} We add to this literature a reproducible, leakage-free comparison on the UPI series itself, with frozen selection rules, rolling windows, uncertainty and an analysis of where errors fall.
+
+\section{Data and Preprocessing}
+\subsection{Source, licence and checks}
+The data are the monthly UPI product statistics published by NPCI \cite{npci}: number of banks live on UPI, transaction volume (million) and transaction value (Rs crore), for \NMonths{} months from April 2016 to October 2026. The eleven yearly workbooks (financial years 2016--17 to 2026--27) were downloaded from \url{https://www.npci.org.in/what-we-do/upi/product-statistics} on 2 November 2026. NPCI states no reuse licence on this page, and a public mirror of the same dataset lists ``No License Provided''. We therefore use the aggregate public figures with attribution to NPCI and keep unmodified copies of the workbooks in the repository only so that the data preparation can be reproduced. Numbers are stored as text with Indian digit grouping; \texttt{prepare\_data.py} converts and merges them without altering any value. The merged series has no missing values and no duplicate months, and the months are consecutive. Volume and value are zero for \ZeroMonths{} months at the start (April--June 2016), and the bank count falls in \BankDecreases{} months; these values are kept as published.
+
+\subsection{Modelling window and descriptive statistics}
+The first two years are a launch phase with zeros that cannot be log-transformed, so modelling starts in January 2018 and earlier months only supply lags, leaving \NUsable{} usable months. Table~\ref{tab:desc} and Figs.~\ref{fig:eda}--\ref{fig:hist} summarise them. Growth is still strong but has slowed: year-on-year volume growth fell from \YoyFirst\% to \YoyLast\%, and the distribution of month-on-month growth narrowed and shifted towards zero (standard deviation \MomSdEarly{} to \MomSdLate{} percentage points for volume). The largest monthly fall was \LargestDropVol\% for volume and \LargestDropVal\% for value; no observation was removed or winsorised. Volume relative to its centred 12-month mean averages \SeasonHigh--\SeasonHighMax{} in October to December, \SeasonFeb{} in February and \SeasonJun{} in June.
+
+\begin{table}[tb]
+\centering
+\caption{Descriptive summary of the modelling window (Jan 2018 -- Oct 2026). MoM = month-on-month; YoY = year-on-year; the last two rows give the median MoM growth in 2018--21 (first column) and 2022--26 (second column).}
+\label{tab:desc}
+\small
+\input{generated/tab_desc.tex}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig1_eda.png}
+\caption{UPI monthly (a) transaction volume (million) and (b) value (Rs crore) on log scales, and (c) number of banks live, April 2016 -- October 2026. The dotted line marks the start of the modelling window (January 2018). The curves flatten on the log scale: growth is slowing.}
+\label{fig:eda}
+\end{figure}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig2_growth_hist.png}
+\caption{Histograms of month-on-month growth (\%) of (a) volume (million transactions) and (b) value (Rs crore), split at January 2022. Later months cluster closer to zero.}
+\label{fig:hist}
+\end{figure}
+
+\section{Methodology}
+\subsection{Features and targets}
+For month $t$ let $y_t$ be volume or value and $b_t$ the number of live banks. With target space $s\in\{\text{raw},\text{log}\}$ define $z_t=y_t$ (raw) or $z_t=\ln y_t$ (log), and likewise for $b_t$. The 16 features are
+\begin{equation}
+\mathbf{x}_t=\bigl(z_{t-1},z_{t-2},z_{t-3},z_{t-6},z_{t-12},\;\bar z^{(3)}_{t},\bar z^{(6)}_{t},\bar z^{(12)}_{t},\;g_{t-1},\;b_{t-1},\;\text{calendar}_t\bigr),
+\label{eq:features}
+\end{equation}
+where $\bar z^{(w)}_t=\frac1w\sum_{k=1}^{w}z_{t-k}$ is the mean of the previous $w$ months, $g_{t-1}$ is the previous month's growth ($z_{t-1}-z_{t-2}$ in log space, $y_{t-1}/y_{t-2}-1$ otherwise), and calendar$_t$ is year, month, quarter, days in the month, and $\sin$ and $\cos$ of $2\pi\,\text{month}/12$. Every feature uses only months up to $t-1$. Forecasts in log space are converted back with $\exp(\cdot)$ before any error is computed, so all metrics are on the original scale. Features and target are standardised inside a scikit-learn pipeline \cite{sklearn} fitted on training data only (and on the training part of each cross-validation fold).
+
+\subsection{Models and baselines}
+Linear regression (OLS) uses all 16 features. Ridge and Lasso add an $L_2$ or $L_1$ penalty \cite{hoerl,tibshirani,esl},
+\begin{equation}
+J_{\text{ridge}}=\sum_i(z_i-\hat z_i)^2+\alpha\sum_j w_j^2,\qquad
+J_{\text{lasso}}=\sum_i(z_i-\hat z_i)^2+\alpha\sum_j |w_j|,
+\label{eq:penalties}
+\end{equation}
+which control the strong collinearity among lags and rolling means. Polynomial regression expands a small set of inputs into all terms up to degree 2 or 3 and fits OLS; expanding all 16 features would create far more terms than the training rows can support. The input set is one of four candidates (lag 1 and lag 12; lag 1, lag 12 and banks; lag 1, lag 12 and the 12-month mean; lag 1, the 3-month mean and banks), chosen together with the degree by cross-validation. Persistence and drift are the baselines,
+\begin{equation}
+\hat y^{\text{pers}}_{t}=y_{T},\qquad
+\hat y^{\text{drift}}_{T+h}=y_{T}\Bigl(\frac{y_{T}}{y_{T-12}}\Bigr)^{h/12},
+\label{eq:baselines}
+\end{equation}
+where $T$ is the last training month and $h=1,\dots,12$ the horizon.
+
+\subsection{Evaluation measures and recursive forecasts}
+With test actuals $y_t$ and forecasts $\hat y_t$ over $n$ months,
+\begin{equation}
+\text{MAPE}=\frac{100}{n}\sum_{t}\frac{|y_t-\hat y_t|}{|y_t|},\qquad
+\text{RMSE}=\sqrt{\frac1n\sum_t (y_t-\hat y_t)^2}.
+\label{eq:metrics}
+\end{equation}
+MAPE suits a series that spans more than two orders of magnitude; $R^2$ is reported for completeness but is generous for trending series (persistence scores $R^2=\VolPersR$ for volume). Two forecasts are scored. \emph{One-step-ahead}: every test month is predicted from the true previous months. \emph{12-month recursive}: the fitted model $\hat f$ predicts the first test month, the prediction is fed back as if observed, the features are rebuilt, and so on,
+\begin{equation}
+\hat y_{T+h}=\hat f\bigl(\mathbf{x}_{T+h}\bigl(y_{1..T},\hat y_{T+1},\dots,\hat y_{T+h-1}\bigr)\bigr),\qquad h=1,\dots,12,
+\label{eq:recursive}
+\end{equation}
+which mimics a real forecast and lets errors accumulate \cite{bentaieb}. Future bank counts are the last observed count plus a straight-line trend fitted to the last 24 months (\BankSlope{} banks per month).
+
+\subsection{Prediction intervals}
+For each fitted model we collect its out-of-fold one-step errors from the cross-validation folds of the training period, as ratios $r=y/\hat y$ on the original scale, and centre them so that their mean is one. A bootstrap path repeats Eq.~\eqref{eq:recursive} but multiplies each step's prediction by a draw $r^\ast$ from this pool before feeding it back,
+\begin{equation}
+\tilde y_{T+h}=\hat f(\mathbf{x}_{T+h}(\cdot))\,r^\ast_h .
+\label{eq:boot}
+\end{equation}
+The 90\% interval at horizon $h$ is the 5th to 95th percentile of \NBoot{} such paths \cite{masarotto}. This captures error accumulation through the recursion but not parameter uncertainty, so it can be too narrow for that reason; it can also be too wide, because the pool includes folds trained on very few months.
+
+\section{Experimental Set-up}
+\emph{Final window.} Training is January 2018 to October 2025 (\NTrain{} months) and test is November 2025 to October 2026 (12 months), with no shuffling. \emph{Rolling origins.} The same procedure is repeated for six earlier origins, the last training month being October 2022, April 2023, October 2023, April 2024, October 2024 and April 2025; the test windows are the following 12 months, so they end between October 2023 and April 2026. In every window the model sees only earlier months, so the \NWindows{} windows overlap by up to six months and are not independent.
+
+\emph{Selection.} In every window all hyper-parameters (Table~\ref{tab:hyper}), the polynomial input set and degree are chosen by grid search with forward-chaining cross-validation on that window's training months: expanding training window, each fold validated on the next 12 months, scored by MAPE on the original scale, with $\min(5,\lfloor (n-24)/12\rfloor)$ folds for $n$ training months (2 to 5 folds). The mean and sample standard deviation of the fold MAPEs are reported. Test months are used only for scoring. The target space used for the Table~\ref{tab:forecast} forecasts is also the one with the lower CV MAPE for each model. This is a change from the first version of this paper, in which the polynomial inputs and the target space of the forecasts were chosen after seeing the final window; of the four polynomial configurations the new selection changed \PolyChangedCount. The author has seen the final window's results in the earlier version, so its independence is procedural rather than absolute; the earlier windows and the November 2026 forecast, which is committed to the repository before NPCI publishes that month, are the cleaner checks.
+
+\emph{Software.} Python \texttt{\PyVer}, scikit-learn \texttt{\SklearnVer}, pandas \texttt{\PandasVer}, NumPy \texttt{\NumpyVer} and matplotlib \texttt{\MplVer}; the bootstrap seed is 42 and everything else is deterministic. One command (\texttt{run\_experiments.py}) regenerates every number, and \texttt{build\_paper.py} writes them into this document. The script also checks that the fast recursive simulator equals a slower pandas reference implementation.
+
+\begin{table}[tb]
+\centering
+\caption{Hyper-parameter grids and the values selected by cross-validation in the final window (volume in million transactions, value in Rs crore). $\alpha$ is the penalty strength; ``deg'' is the polynomial degree followed by the selected input set.}
+\label{tab:hyper}
+\scriptsize
+\input{generated/tab_hyper.tex}
+\end{table}
+
+\section{Results}
+\subsection{Polynomial trends over-fit exponential growth}
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig3_overfit.png}
+\caption{Trend-only polynomial regression on the time index (volume, million transactions). (a) Training (dashed) and test (solid) MAPE against degree, raw and log target, log-scaled axis. (b) Extrapolation over the 12 test months for degree 1 (solid) and degree 6 (dotted).}
+\label{fig:overfit}
+\end{figure}
+Fig.~\ref{fig:overfit}a shows that the training error of the time-only polynomial keeps falling as the degree rises: on the raw target from \OvRawTrainOne\% at degree 1 to \OvRawTrainEight\% at degree 8, and on the log target from \OvLogTrainOne\% to \OvLogTrainEight\%. The test error does not follow. On the log target a straight line (constant monthly growth) gives \OvLogTestOne\% test MAPE because it extrapolates the fast growth of the early years while real growth slowed. The test MAPE is lowest at degree 2 (\OvLogTestTwo\%), then irregular, and reaches \OvLogTestEight\% at degree 8. On the raw target it is lowest at degree 5 (\OvRawTestFive\%) but rises to \OvRawTestEight\% at degree 8. Training error therefore tells us little about extrapolation and no degree is reliably safe; the value series behaves the same way (log target, degree 8: \OvValLogTestEight\% test MAPE).
+
+\subsection{Final window: lag-feature models against baselines}
+Tables~\ref{tab:volume} and~\ref{tab:value} and Fig.~\ref{fig:final} give the main comparison for the final window. \emph{Volume.} Over the 12-month recursive forecast the raw-target Polynomial, Linear and Ridge models reach \VolPolynomialRawRec\%, \VolLinearRawRec\% and \VolRidgeRawRec\% MAPE, against \VolDriftRec\% for drift and \VolPersRec\% for persistence. One-step-ahead, the same three score \VolPolynomialRawOne--\VolRidgeRawOne\% against \VolPersOne\% for persistence. \emph{Value.} Raw-target Linear and Ridge reach \ValLinearRawRec\% and \ValRidgeRawRec\%, below drift (\ValDriftRec\%) and persistence (\ValPersRec\%), but raw-target Polynomial (\ValPolynomialRawRec\%) and Lasso (\ValLassoRawRec\%) do worse than drift. \emph{Raw versus log.} The best log-target model had a recursive MAPE of \VolPolynomialLogRec\% for volume and \ValPolynomialLogRec\% for value, against \VolPolynomialRawRec\% and \ValRidgeRawRec\% for the best raw-target models, and several log-target models (Ridge and Lasso on value) were far worse. \emph{Regularisation.} In cross-validation Ridge cut the MAPE sharply relative to OLS (volume \VolLinearRawCv\% to \VolRidgeRawCv\%), but OLS has a very large fold-to-fold spread (sd \VolLinearRawCvSd{} points, one fold at \LinearFoldMax\%), and on the test set the two were close. With 12 test points such differences should not be over-interpreted.
+
+\begin{table}[tb]
+\centering
+\caption{Volume (million transactions), final window: test results. CV = cross-validation MAPE on the training months, mean $\pm$ sd over folds. RMSE in million transactions. PI cover.\ = share of the 12 test months inside the 90\% bootstrap interval (mean width as \% of the actual value in brackets). Best MAPE in bold.}
+\label{tab:volume}
+\resizebox{\textwidth}{!}{\input{generated/tab_volume.tex}}
+\end{table}
+
+\begin{table}[tb]
+\centering
+\caption{Value (Rs crore), final window: test results, same layout as Table~\ref{tab:volume}; RMSE in Rs crore.}
+\label{tab:value}
+\resizebox{\textwidth}{!}{\input{generated/tab_value.tex}}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig4_final_window.png}
+\caption{Twelve-month recursive forecasts for November 2025 -- October 2026 with 90\% bootstrap intervals (shaded) against the actual values (black), for volume (a--d, billion transactions) and value (e--h, Rs lakh crore). Orange: raw target; green: log target; dashed: drift.}
+\label{fig:final}
+\end{figure}
+
+\subsection{Rolling origins: which conclusions are stable?}
+Table~\ref{tab:rolling} and Fig.~\ref{fig:rolling} repeat the comparison over \NWindows{} windows. The final-window ranking is partly an accident of that window. For volume, OLS was among the best in the final window (\VolLinearRawRec\%) but averaged \RVolLinearRawMean\% (sd \RVolLinearRawSd) over the windows, and Lasso, which was the worst raw-target model in the final window (\VolLassoRawRec\%), had the lowest mean (\RVolLassoRawMean\%, sd \RVolLassoRawSd) and the best mean rank. All four raw-target models beat persistence in every window, and Ridge beat drift in all \NWindows{} windows for volume. The log target was worse than the raw target for Linear, Ridge and Lasso on both series (for volume, mean MAPE \RVolLinearLogMean\% for Linear and \RVolRidgeLogMean\% for Ridge, close to persistence at \RVolPersistenceMean\%). For value, raw-target Ridge was best on average (\RValRidgeRawMean\%, sd \RValRidgeRawSd) and the raw-target Polynomial model blew up in one window (maximum \RValPolynomialRawMax\% MAPE, median \RValPolynomialRawMed\%), which is the over-fitting problem of Section~6.1 appearing again with lag features.
+
+\emph{The model chosen by cross-validation.} Cross-validation picked Lasso on the raw target in all \NWindows{} windows for volume and the average test MAPE of that pick was \RVolSelMean\%, against \RVolHindMean\% for the best model in hindsight. For value it picked the log-target Lasso in \RValSelLogCount{} of the \NWindows{} windows, with a mean of \RValSelMean\% and a worst case of \RValSelMax\% (window starting after \RValSelMaxWindow), against \RValRidgeRawMean\% for always using raw-target Ridge. The first version of this paper concluded that the Lasso chosen by cross-validation was not the best model; that holds for the final window (\RVolSelFinal\% against \RVolBestFinal\% for the best model) but not on average, so it is a statement about one window, not about cross-validation.
+
+\begin{table}[tb]
+\centering
+\caption{Mean $\pm$ sd of the 12-month recursive test MAPE (\%) over the \NWindows{} rolling windows, mean rank among the ten methods (1 = best) and number of windows in which the model beats drift. Volume in million transactions, value in Rs crore.}
+\label{tab:rolling}
+\resizebox{\textwidth}{!}{\input{generated/tab_rolling.tex}}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig5_rolling.png}
+\caption{12-month recursive MAPE (\%, log axis) in each of the \NWindows{} rolling test windows, by month in which the window ends, for (a) volume (million transactions) and (b) value (Rs crore). Solid: raw target; dotted: log target; black dashed: drift; grey dash-dotted: persistence.}
+\label{fig:rolling}
+\end{figure}
+
+\subsection{Prediction intervals}
+Over the \NWindows{} windows the raw-target intervals contained at least \RawCovMin\% of the actual months on average, against a nominal 90\%, and the log-target intervals as little as \LogCovMin\%. The raw-target intervals are therefore conservative, and wide: the mean width is \WidthRidgeVol\% of the actual value for Ridge and \WidthLassoVol\% for Lasso on volume, while their actual recursive errors average \RVolRidgeRawMean--\RVolLassoRawMean\%. The width of the OLS interval for volume (\WidthLinearVol\%) comes from the first cross-validation fold, where a model trained on few months in the fast-growth period erred by \LinearFoldMax\%; short training windows inflate the residual pool. The intervals ignore parameter uncertainty, so we use them to compare models and to bracket scenarios, not as exact probabilities.
+
+\subsection{Error by calendar month}
+Fig.~\ref{fig:month} and Table~\ref{tab:month} show the one-step-ahead error by calendar month over the four non-overlapping annual windows (November 2022 to October 2026), so each month has four observations per model and the pattern is only suggestive. For volume, February is the hardest month: the four lag-feature models over-forecast it by \GVolFebSigned\% on average (MAPE \GVolFebMape\%, against \GVolOtherMape\% in months other than February, March, October and November), consistent with a 28-day month; 30-day months are over-forecast by \GVolDayThirtySigned\% against \GVolDayThirtyOneSigned\% for 31-day months. The festival months October and November have a MAPE of \GVolFestMape\% against \GVolOtherMape\%. Persistence shows the underlying calendar effect most clearly: its MAPE is \GVolPersFest\% in October--November against \GVolPersOther\% in ordinary months, and \,11.3\% in March, when the fiscal-year end lifts volume, while the lag models, which carry the month and a 12-month lag, reduce the March error to about \GVolMarMape\%. For value the pattern is similar (festival months \GValFestMape\%, February \GValFebMape\%, ordinary months \GValOtherMape\%). The Polynomial model is the least stable across months, with large errors for value in months that follow a divergence in one window.
+
+\begin{table}[tb]
+\centering
+\caption{One-step-ahead error by calendar month, four annual windows (Nov 2022 -- Oct 2026, 4 observations per cell). Volume (million transactions): MAPE (\%) per model, the mean MAPE and mean signed error (\%, positive = over-forecast) of the four regression models, and, for value (Rs crore), the mean MAPE of the four models. The worst of the four models in each month is in bold.}
+\label{tab:month}
+\resizebox{\textwidth}{!}{\input{generated/tab_month.tex}}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig6_error_by_month.png}
+\caption{Mean absolute percentage error of one-step-ahead forecasts by calendar month, raw-target models and persistence, for (a) volume (million transactions) and (b) value (Rs crore). The shaded band marks the festival months October and November.}
+\label{fig:month}
+\end{figure}
+
+\subsection{Forecast scenarios for November 2026 -- October 2027}
+Table~\ref{tab:forecast} and Fig.~\ref{fig:forecast} give recursive forecasts after refitting each model on all \NUsable{} months with hyper-parameters re-tuned by cross-validation on all months. They are scenarios conditional on the assumptions of Section~7 (growth regime continues, straight-line bank counts), not predictions. For each model we show the target space with the lower cross-validation MAPE; the rule was fixed before the forecasts were computed. By that rule the single preferred model is \VolFcSelModel{} for volume and \ValFcSelModel{} for value. The scenarios give volume of \VolFcLo--\VolFcHi{} billion for October 2027 (\VolFcGrowthLo--\VolFcGrowthHi\% above October 2026) and value of Rs \ValFcLo--\ValFcHi{} lakh crore. The November 2026 point forecasts (about \VolFcRidgeNov{} billion for volume from Ridge) can be checked as soon as NPCI publishes that month.
+
+\begin{table}[tb]
+\centering
+\caption{Recursive forecast scenarios from models refitted on all data, with 90\% bootstrap intervals for October 2027, and change relative to October 2026 (volume \VolLastObs{} billion; value Rs \ValLastLakh{} lakh crore). Target = space chosen by cross-validation for that model.}
+\label{tab:forecast}
+\resizebox{\textwidth}{!}{\input{generated/tab_forecast.tex}}
+\end{table}
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=\textwidth]{fig7_forecast.png}
+\caption{Scenarios for November 2026 -- October 2027 from the four models, each in its cross-validated target space, with 90\% bootstrap intervals (shaded), for (a) volume (billion transactions) and (b) value (Rs lakh crore).}
+\label{fig:forecast}
+\end{figure}
+
+\section{Discussion and Limitations}
+\emph{What worked.} Regularised linear models on a few lagged values, a bank count and calendar terms forecast a 12-month path to about \RVolLassoRawMean--\RVolRidgeRawMean\% MAPE for volume on average, clearly better than persistence and than drift, and Ridge was the most consistent choice across both series. A growth-continuing baseline such as drift is a useful check: for value it beat several raw-target models in some windows. \emph{What did not.} The log transform for Linear, Ridge and Lasso, high-degree time polynomials, unregularised OLS on average, and cross-validation as a selector for value.
+
+\emph{Limitations.} (i) Seven overlapping windows from one growth regime are not independent evidence, and the earliest windows use only two to three cross-validation folds. (ii) The author saw the final window's results in the first version, so selection rules were fixed in advance only procedurally; the November 2026 forecast is the one clean out-of-sample check. (iii) Future bank counts are an assumed straight-line trend. (iv) No external information is used (festival dates, policy, fee rules, outages), and models assume the current growth regime continues; since growth is slowing, a model with a declining growth rate, such as a damped trend or logistic curve \cite{gardner,meade}, could do better. (v) The intervals ignore parameter uncertainty and, through the early cross-validation folds, can be very wide. (vi) The launch phase is excluded. (vii) The error-by-month analysis has four observations per month.
+
+\emph{Ethics and use.} The data are public aggregates with no personal information. Forecasts of this kind may be used for capacity planning and policy; the risk is over-reliance on extrapolation, especially for the Polynomial and log-target models, which can be badly wrong in a single window. Any operational use should include a baseline, a wide interval and regular re-evaluation.
+
+\section{Conclusion and Future Work}
+On \NUsable{} months of NPCI data a time-only polynomial over-fits exponential-looking growth, and the log transform that suggests itself did not improve forecasts because growth has slowed. Raw-target Ridge and Lasso on lag features forecast volume 12 months ahead with an average MAPE of \RVolRidgeRawMean--\RVolLassoRawMean\% over \NWindows{} windows, against \RVolDriftMean\% for drift, and Ridge was also best for value (\RValRidgeRawMean\%). The Lasso chosen by cross-validation was the worst raw-target model in the final window but the best on average for volume, which shows why one test window is not enough. Next steps are a damped-trend or logistic benchmark, prediction intervals that include parameter uncertainty, festival and policy covariates, and a check of the November 2026 forecast once NPCI publishes it.
+
+\begin{credits}
+\subsubsection{\discintname}
+The author has no competing interests to declare, and received no funding.
+
+\subsubsection{Data and code availability.} The data are the NPCI UPI product statistics (\url{https://www.npci.org.in/what-we-do/upi/product-statistics}, accessed 2 November 2026) \cite{npci}. All code, the cleaned data, results and figures are in \url{https://github.com/eram423/upi-forecasting}.
+
+\subsubsection{Use of AI tools.} The Python code, the figures and the first draft of this paper were produced with Claude (Anthropic), an AI assistant, working from the author's instructions and the problem statement. The revision (new experiments, tables, figures, related-work text and this manuscript) was also prepared with Claude, working from the reviewer's feedback; Claude also searched for the references and checked the facts cited from them. The author ran the code, checked every number and statement against \texttt{results/results.json}, verified every reference against the publisher or Google Scholar record, edited the text, and takes full responsibility for the content.
+\end{credits}
+
+\input{refs.tex}
+
+\end{document}

@@ -1,0 +1,20 @@
+\scriptsize\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{llcccccc}
+\toprule
+ & & CV MAPE & \multicolumn{1}{c}{One-step} & \multicolumn{4}{c}{12-month recursive (test)} \\
+Model & Target & (\%, mean$\pm$sd) & MAPE (\%) & MAPE (\%) & RMSE & $R^2$ & 90\% PI cover.\ (width \%) \\
+\midrule
+Linear & raw & 10.1$\pm$12.2 & \textbf{1.35} & 1.74 & 58{,}817 & 0.81 & 100 (48) \\
+Polynomial & raw & 11.8$\pm$9.4 & 4.31 & 3.42 & 105{,}205 & 0.41 & 100 (34) \\
+Ridge & raw & 4.1$\pm$1.4 & 1.72 & \textbf{1.53} & 51{,}926 & 0.86 & 100 (18) \\
+Lasso & raw & 3.6$\pm$1.5 & 3.80 & 7.59 & 237{,}600 & -2.02 & 75 (17) \\
+\midrule
+Linear & log & 13.4$\pm$7.1 & 2.37 & 6.31 & 222{,}284 & -1.64 & 100 (46) \\
+Polynomial & log & 5.2$\pm$1.5 & 2.32 & 1.96 & 70{,}639 & 0.73 & 100 (27) \\
+Ridge & log & 7.1$\pm$2.8 & 4.71 & 8.23 & 276{,}278 & -3.08 & 92 (32) \\
+Lasso & log & 4.6$\pm$1.5 & 4.94 & 16.17 & 522{,}827 & -13.62 & 33 (24) \\
+\midrule
+Persistence & -- & -- & 3.77 & 6.45 & 216{,}292 & -1.50 & -- \\
+Drift & -- & -- & 3.81 & 2.67 & 100{,}206 & 0.46 & -- \\
+\bottomrule
+\end{tabular}
